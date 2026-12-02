@@ -14,11 +14,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      id-token: write
-    env:
-      GAR_LOCATION: ${{ vars.GAR_LOCATION }}
-      GAR_PROJECT_ID: ${{ vars.GAR_PROJECT_ID }}
-      GAR_REPOSITORY: ${{ vars.GAR_REPOSITORY }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -70,21 +65,16 @@ jobs:
             exit 1
           fi
 
-      - name: Authenticate to Google Cloud
-        id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-          token_format: access_token
-          create_credentials_file: false
-
-      - name: Push image to Artifact Registry
+      - name: Push image to Docker Hub
         env:
-          GAR_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
-          registry="${GAR_LOCATION:?Set GAR_LOCATION}-docker.pkg.dev"
-          image="${registry}/${GAR_PROJECT_ID:?Set GAR_PROJECT_ID}/${GAR_REPOSITORY:?Set GAR_REPOSITORY}/fairy-mcp:${GITHUB_SHA}"
-          docker login "$registry" --username oauth2accesstoken --password-stdin <<< "$GAR_ACCESS_TOKEN"
+          : "${DOCKERHUB_USERNAME:?Set the DOCKERHUB_USERNAME repository variable}"
+          : "${DOCKERHUB_TOKEN:?Set the DOCKERHUB_TOKEN repository secret}"
+          namespace="${DOCKERHUB_NAMESPACE:-$DOCKERHUB_USERNAME}"
+          image="docker.io/${namespace}/fairy-mcp:${GITHUB_SHA}"
+          docker login --username "$DOCKERHUB_USERNAME" --password-stdin <<< "$DOCKERHUB_TOKEN"
           docker tag "fairy-mcp:${GITHUB_SHA}" "$image"
           docker push "$image"
