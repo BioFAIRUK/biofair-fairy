@@ -1,3 +1,4 @@
+from os import getenv
 from pathlib import Path
 
 from fastmcp import FastMCP
@@ -30,4 +31,4 @@ def ping() -> str:
 
 
 if __name__ == "__main__":
-    mcp.run(transport="http", host="127.0.0.1", port=8000)
+    mcp.run(transport="http", host=getenv("FAIRY_MCP_HOST", "127.0.0.1"), port=8000)

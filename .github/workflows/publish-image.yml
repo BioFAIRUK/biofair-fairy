@@ -1,0 +1,90 @@
+name: Publish FAIRy image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GAR_LOCATION: ${{ vars.GAR_LOCATION }}
+      GAR_PROJECT_ID: ${{ vars.GAR_PROJECT_ID }}
+      GAR_REPOSITORY: ${{ vars.GAR_REPOSITORY }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build --tag "fairy-mcp:${GITHUB_SHA}" .
+
+      - name: Check MCP server and bundled skills
+        run: |
+          container="$(docker run --detach "fairy-mcp:${GITHUB_SHA}")"
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+
+          if ! docker exec -i "$container" python - <<'PY'
+          import asyncio
+          import socket
+          import time
+
+          from fastmcp import Client
+          from fastmcp.skills import SkillsClientExtension
+
+          for attempt in range(20):
+              try:
+                  with socket.create_connection(("127.0.0.1", 8000), timeout=1):
+                      break
+              except OSError:
+                  if attempt == 19:
+                      raise
+                  time.sleep(1)
+
+          async def main():
+              async with Client(
+                  "http://127.0.0.1:8000/mcp", extensions=[SkillsClientExtension()]
+              ) as client:
+                  result = await client.call_tool("ping")
+                  assert result.content[0].text == "pong"
+                  skills = await client.list_skills()
+                  assert {"ena-cross-reference-search", "ena-cross-reference-tags"} <= {
+                      skill.frontmatter.name for skill in skills
+                  }
+                  for entry in skills:
+                      skill = await client.read_skill(entry.uri)
+                      assert skill.files["SKILL.md"]
+
+          asyncio.run(main())
+          PY
+          then
+            docker logs "$container"
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          create_credentials_file: false
+
+      - name: Push image to Artifact Registry
+        env:
+          GAR_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          registry="${GAR_LOCATION:?Set GAR_LOCATION}-docker.pkg.dev"
+          image="${registry}/${GAR_PROJECT_ID:?Set GAR_PROJECT_ID}/${GAR_REPOSITORY:?Set GAR_REPOSITORY}/fairy-mcp:${GITHUB_SHA}"
+          docker login "$registry" --username oauth2accesstoken --password-stdin <<< "$GAR_ACCESS_TOKEN"
+          docker tag "fairy-mcp:${GITHUB_SHA}" "$image"
+          docker push "$image"

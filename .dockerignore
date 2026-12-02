@@ -1,0 +1,8 @@
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!fairy/
+fairy/**/__pycache__/
+fairy/**/*.md
+!fairy/skills/*/SKILL.md
