@@ -14,13 +14,17 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      packages: write
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
 
       - name: Build image
-        run: docker build --tag "fairy-mcp:${GITHUB_SHA}" .
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --tag "fairy-mcp:${GITHUB_SHA}" .
 
       - name: Check MCP server and bundled skills
         run: |
@@ -65,16 +69,13 @@ jobs:
             exit 1
           fi
 
-      - name: Push image to Docker Hub
+      - name: Push image to GitHub Container Registry
         env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: |
-          : "${DOCKERHUB_USERNAME:?Set the DOCKERHUB_USERNAME repository variable}"
-          : "${DOCKERHUB_TOKEN:?Set the DOCKERHUB_TOKEN repository secret}"
-          namespace="${DOCKERHUB_NAMESPACE:-$DOCKERHUB_USERNAME}"
-          image="docker.io/${namespace}/fairy-mcp:${GITHUB_SHA}"
-          docker login --username "$DOCKERHUB_USERNAME" --password-stdin <<< "$DOCKERHUB_TOKEN"
+          repository="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          image="ghcr.io/${repository}:${GITHUB_SHA}"
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GHCR_TOKEN"
           docker tag "fairy-mcp:${GITHUB_SHA}" "$image"
           docker push "$image"
