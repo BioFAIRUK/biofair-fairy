@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "biofair-fairy"
 version = "0.1.0"
-description = "AI agent and MCP tools for Data Commons"
+description = "BioFAIR Data Commons MCP tools for ENA, documentation, and publications"
 readme = "README.md"
 requires-python = ">=3.14.5"
 license = "Apache-2.0"
@@ -14,6 +14,10 @@ dependencies = [
     "fastmcp>=4.2,<5",
     "httpx2>=2.5,<3",
     "pydantic>=2.12,<3",
+    # PDF text extraction, PDF page rendering, and raster image decoding.
+    "pypdf>=6,<8",
+    "pypdfium2>=5,<6",
+    "Pillow>=12,<14",
 ]
 
 [tool.setuptools.package-data]

@@ -4,6 +4,8 @@ from pathlib import Path
 from fastmcp import FastMCP
 from fastmcp.skills.provider import SkillsDirectoryProvider
 
+from fairy.mcp.tools.assets import read_document_asset
+from fairy.mcp.tools.docs import read_biofair_page, read_ena_docs
 from fairy.mcp.tools.portal import search_ena_cross_reference_tags
 from fairy.mcp.tools.xref import (
     count_ena_cross_references,
@@ -20,6 +22,9 @@ for tool in (
     list_ena_cross_reference_targets,
     count_ena_cross_references,
     search_ena_cross_reference_tags,
+    read_ena_docs,
+    read_biofair_page,
+    read_document_asset,
 ):
     mcp.tool(tool, annotations={"readOnlyHint": True})
 

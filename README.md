@@ -1,5 +1,5 @@
 # biofair-fairy
-AI agent and MCP tools for Data Commons
+This repository contains AI agents and MCP tools for Data Commons in UK BioFAIR.
 
 ## Run FAIRy in Docker
 
@@ -11,6 +11,40 @@ docker run --rm -p 127.0.0.1:8000:8000 fairy-mcp
 ```
 
 Connect a Streamable HTTP MCP client to `http://127.0.0.1:8000/mcp`.
+
+## Read documentation and publications
+
+Use `read_ena_docs` for ENA documentation and `read_biofair_page` for BioFAIR web
+pages. Omit `path` to open the index or homepage. Pass a returned link as `path`
+to open another page, or pass `next_offset` as `offset` to continue reading the
+same page.
+
+Use `read_document_asset` to discover and read diagrams, posters, and PDFs.
+First call it with the source type and HTML page path. For example, BioFAIR
+Publications lists hosted poster images and linked Zenodo records.
+
+```json
+{"site": "biofair", "page_path": "publications/"}
+```
+
+Then call the same tool with the same source page and an `asset_url` from the
+returned `assets` list. For ENA figures, use `"site": "ena"` and a page path such
+as `submit/samples.html`.
+
+- `mode` accepts `both` (default), `text`, or `image`. The tool returns text and
+  PNGs as MCP content blocks. The MCP host controls which blocks reach the
+  model, and image analysis requires a vision-capable model.
+- For PDFs, use the 1-based `start_page` and a `page_count` of 1–3. Use
+  `next_page` as the next `start_page`. If a Zenodo record contains multiple
+  PDFs, use `filename` to choose one.
+- Set `include_original` to `true` to attach the full PDF as an embedded MCP
+  resource. Original PDF attachments are limited to 5 MiB. The download limit
+  for page extraction is 20 MiB.
+
+The Docker image includes Tesseract with English language data for OCR on
+images and PDF pages without embedded text. For local runs, install
+`tesseract` with English language data and make it available on `PATH` to
+enable OCR. PDF text extraction and image rendering work without Tesseract.
 
 ## Publish to GitHub Container Registry
 
@@ -42,13 +76,13 @@ digest and waits for the StatefulSet rollout.
 3. Add the following GitHub Actions variables. Set the cluster and authentication
    variables in the `gke` GitHub environment or at repository level.
 
-   | Variable | Value |
-   | --- | --- |
-   | `GCP_WORKLOAD_IDENTITY_PROVIDER` | Full Workload Identity Provider resource name |
-   | `GCP_SERVICE_ACCOUNT` | Google Cloud deployer service account email |
-   | `GKE_CLUSTER` | `projects/PROJECT_ID/locations/REGION_OR_ZONE/clusters/CLUSTER_NAME` |
-   | `GKE_NAMESPACE` | Existing Kubernetes namespace |
-   | `GKE_DEPLOY_ENABLED` | Set to `true` at repository level when setup is complete |
+   | Variable                         | Value                                                                |
+   | -------------------------------- | -------------------------------------------------------------------- |
+   | `GCP_WORKLOAD_IDENTITY_PROVIDER` | Full Workload Identity Provider resource name                        |
+   | `GCP_SERVICE_ACCOUNT`            | Google Cloud deployer service account email                          |
+   | `GKE_CLUSTER`                    | `projects/PROJECT_ID/locations/REGION_OR_ZONE/clusters/CLUSTER_NAME` |
+   | `GKE_NAMESPACE`                  | Existing Kubernetes namespace                                        |
+   | `GKE_DEPLOY_ENABLED`             | Set to `true` at repository level when setup is complete             |
 
 4. Ensure the GitHub-hosted runner can reach the Kubernetes API and GKE can
    pull the GHCR image. For a private GHCR package, configure an
