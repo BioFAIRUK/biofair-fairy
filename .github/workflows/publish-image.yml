@@ -1,4 +1,4 @@
-name: Publish FAIRy image
+name: Publish and deploy FAIRy
 
 on:
   push:
@@ -6,6 +6,10 @@ on:
   workflow_dispatch:
 
 permissions: {}
+
+concurrency:
+  group: fairy-mcp-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -15,6 +19,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -70,6 +76,7 @@ jobs:
           fi
 
       - name: Push image to GitHub Container Registry
+        id: push
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
@@ -79,3 +86,68 @@ jobs:
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GHCR_TOKEN"
           docker tag "fairy-mcp:${GITHUB_SHA}" "$image"
           docker push "$image"
+          digest_ref="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" |
+            awk -v prefix="ghcr.io/${repository}@" 'index($0, prefix) == 1 {print; exit}')"
+          printf 'image=%s\n' "${digest_ref:?GHCR image digest was not found}" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: publish
+    if: vars.GKE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: gke
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Configure kubectl for GKE
+        uses: google-github-actions/get-gke-credentials@3da1e46a907576cefaa90c484278bb5b259dd395 # v3.0.0
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+
+      - name: Deploy the published image and wait for rollout
+        env:
+          IMAGE: ${{ needs.publish.outputs.image }}
+          NAMESPACE: ${{ vars.GKE_NAMESPACE }}
+        shell: bash
+        run: |
+          : "${NAMESPACE:?Set the GKE_NAMESPACE variable}"
+          if [[ ! "$IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]; then
+            echo "Expected a GHCR image pinned by digest" >&2
+            exit 1
+          fi
+
+          overlay="$(mktemp -d)"
+          trap 'rm -rf "$overlay"' EXIT
+          cp deploy/gke/fairy-mcp.yaml "$overlay/"
+          cat > "$overlay/kustomization.yaml" <<EOF
+          apiVersion: kustomize.config.k8s.io/v1beta1
+          kind: Kustomization
+          resources:
+            - fairy-mcp.yaml
+          patches:
+            - patch: |-
+                apiVersion: apps/v1
+                kind: StatefulSet
+                metadata:
+                  name: fairy-mcp
+                spec:
+                  template:
+                    spec:
+                      containers:
+                        - name: fairy-mcp
+                          image: $IMAGE
+          EOF
+
+          kubectl --namespace "$NAMESPACE" apply -k "$overlay"
+          kubectl --namespace "$NAMESPACE" rollout status statefulset/fairy-mcp --timeout=5m

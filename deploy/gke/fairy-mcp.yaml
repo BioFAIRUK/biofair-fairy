@@ -1,0 +1,85 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: fairy-mcp-headless
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: fairy-mcp
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: fairy-mcp
+spec:
+  serviceName: fairy-mcp-headless
+  # FastMCP keeps HTTP sessions in the serving process.
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fairy-mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: fairy-mcp
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: fairy-mcp
+          image: docker.io/davidyuyuan/fairy-mcp:a6c0c4bd634b02982b5d6878be7c87b6882a6ed0
+          env:
+            - name: FAIRY_MCP_HOST
+              value: "0.0.0.0"
+          ports:
+            - name: http
+              containerPort: 8000
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fairy-mcp-lb
+  annotations:
+    cloud.google.com/l4-rbs: "enabled"
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: fairy-mcp
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

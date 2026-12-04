@@ -27,20 +27,50 @@ access under the package's **Manage Actions access** settings.
 
 ## Deploy to GKE
 
+The publish workflow can deploy to GKE after the image passes its MCP checks
+and is pushed to GHCR. The deploy job applies the manifest with that image's
+digest and waits for the StatefulSet rollout.
+
+1. Configure [Workload Identity Federation for GitHub Actions](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)
+   with a dedicated deployer service account. Restrict the provider to this
+   GitHub repository's numeric ID and `refs/heads/main`, and grant the
+   federated principal `roles/iam.workloadIdentityUser` on the service account.
+2. Grant the deployer `roles/container.clusterViewer` in the cluster's project.
+   In the target namespace, use [Kubernetes RBAC](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/role-based-access-control)
+   to let the service account create, get, and patch Services and StatefulSets,
+   and list and watch StatefulSets for rollout status.
+3. Add the following GitHub Actions variables. Set the cluster and authentication
+   variables in the `gke` GitHub environment or at repository level.
+
+   | Variable | Value |
+   | --- | --- |
+   | `GCP_WORKLOAD_IDENTITY_PROVIDER` | Full Workload Identity Provider resource name |
+   | `GCP_SERVICE_ACCOUNT` | Google Cloud deployer service account email |
+   | `GKE_CLUSTER` | `projects/PROJECT_ID/locations/REGION_OR_ZONE/clusters/CLUSTER_NAME` |
+   | `GKE_NAMESPACE` | Existing Kubernetes namespace |
+   | `GKE_DEPLOY_ENABLED` | Set to `true` at repository level when setup is complete |
+
+4. Ensure the GitHub-hosted runner can reach the Kubernetes API and GKE can
+   pull the GHCR image. For a private GHCR package, configure an
+   [image pull secret](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/)
+   in the namespace with a GitHub token that has read access to the package.
+   Reference it from the StatefulSet pod template or the namespace's default
+   ServiceAccount. Run the workflow on `main` to verify the deployment.
+
+### Service and DNS
+
 The [GKE manifest](deploy/gke/fairy-mcp.yaml) runs one FAIRy replica and
 exposes the unauthenticated Streamable HTTP endpoint at
 `http://fairy.biofair.uk/mcp`. The single replica keeps requests for a
 FastMCP session on the same process. The external LoadBalancer Service
 forwards TCP port 80 to the MCP server on port 8000. The cluster needs an
-`amd64` node and access to Docker Hub. HTTPS requires a component that
+`amd64` node. HTTPS requires a component that
 terminates TLS. [GKE LoadBalancer Services](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/service-load-balancer)
 
-1. Apply the manifest to the target context and an existing namespace, then
-   wait for the workload and Service address.
+1. After the workflow deploys, get the Service address from the target
+   context and namespace.
 
    ```sh
-   kubectl --context "$GKE_CONTEXT" -n "$NAMESPACE" apply -f deploy/gke/fairy-mcp.yaml
-   kubectl --context "$GKE_CONTEXT" -n "$NAMESPACE" rollout status statefulset/fairy-mcp --timeout=5m
    kubectl --context "$GKE_CONTEXT" -n "$NAMESPACE" get service fairy-mcp-lb --watch
    ```
 
