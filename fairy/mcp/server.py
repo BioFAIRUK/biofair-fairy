@@ -5,6 +5,7 @@ from fastmcp import FastMCP
 from fastmcp.skills.provider import SkillsDirectoryProvider
 
 from fairy.mcp.tools.portal import search_ena_cross_reference_tags
+from fairy.mcp.tools.search import read_page, search_site
 from fairy.mcp.tools.xref import (
     count_ena_cross_references,
     list_ena_cross_reference_sources,
@@ -20,6 +21,8 @@ for tool in (
     list_ena_cross_reference_targets,
     count_ena_cross_references,
     search_ena_cross_reference_tags,
+    search_site,
+    read_page,
 ):
     mcp.tool(tool, annotations={"readOnlyHint": True})
 
