@@ -32,7 +32,7 @@ class TestMcpServer(IsolatedAsyncioTestCase):
         self.assertTrue(result.is_error, result)
         return result
 
-    def mock_ena(self, handler):
+    def mock_upstream(self, handler):
         requests = []
         async_client = httpx2.AsyncClient
 
@@ -107,7 +107,7 @@ class TestMcpServer(IsolatedAsyncioTestCase):
                 '<p>Example text.</p></section></main>'
             ))
 
-        self.mock_ena(respond)
+        self.mock_upstream(respond)
         for site, url, excerpt in (
             ("ena-docs", f"https://{ena_host}{ena_path}#example", "An example section."),
             ("biofair", biofair_url, "An example post."),
@@ -124,7 +124,7 @@ class TestMcpServer(IsolatedAsyncioTestCase):
                 self.assertEqual("Introduction" in page["text"], site == "biofair")
 
     async def test_read_page_rejects_other_hosts_in_urls_and_redirects(self):
-        requests = self.mock_ena(
+        requests = self.mock_upstream(
             lambda _: httpx2.Response(302, headers={"Location": "https://example.org/page"})
         )
         for url in ("https://example.org/page", "https://biofair.uk/example/"):
@@ -158,7 +158,7 @@ class TestMcpServer(IsolatedAsyncioTestCase):
 
     async def test_xref_search_forwards_filters_and_pagination(self):
         rows = [{"Source": "MGnify", "Target Primary Accession": "PRJEB12345"}]
-        requests = self.mock_ena(lambda _: httpx2.Response(200, json=rows))
+        requests = self.mock_upstream(lambda _: httpx2.Response(200, json=rows))
         result = await self.client.call_tool(
             SEARCH,
             {
@@ -195,7 +195,7 @@ class TestMcpServer(IsolatedAsyncioTestCase):
         )
 
     async def test_xref_search_returns_empty_page_with_defaults(self):
-        requests = self.mock_ena(lambda _: httpx2.Response(200, json=[]))
+        requests = self.mock_upstream(lambda _: httpx2.Response(200, json=[]))
         result = await self.client.call_tool(SEARCH, {"source": "MGnify"})
         self.assertEqual(result.structured_content, {"results": [], "limit": 25, "offset": 0})
         self.assertEqual(
@@ -207,7 +207,7 @@ class TestMcpServer(IsolatedAsyncioTestCase):
         sources = [{"Source": "MGnify", "Active": True}]
         targets = [{"Target": "study", "Description": "Studies"}]
         catalogs = {f"{XREF_PATH}/source": sources, f"{XREF_PATH}/target": targets}
-        requests = self.mock_ena(
+        requests = self.mock_upstream(
             lambda request: httpx2.Response(200, json=catalogs[request.url.path])
         )
         source_result = await self.client.call_tool(SOURCES)
@@ -218,7 +218,7 @@ class TestMcpServer(IsolatedAsyncioTestCase):
         self.assertTrue(all(request.method == "GET" for request in requests))
 
     async def test_xref_count_returns_integer_and_accepts_one_date_bound(self):
-        requests = self.mock_ena(lambda _: httpx2.Response(200, json={"Count": "0"}))
+        requests = self.mock_upstream(lambda _: httpx2.Response(200, json={"Count": "0"}))
         result = await self.client.call_tool(
             COUNT, {"source": "MGnify", "to": "2025-02-01T00:00:00Z"}
         )
@@ -235,7 +235,7 @@ class TestMcpServer(IsolatedAsyncioTestCase):
             field = request.url.params["fields"]
             return httpx2.Response(200, json=[{field: "example-identifier"}])
 
-        requests = self.mock_ena(respond)
+        requests = self.mock_upstream(respond)
         for tag, result_type, field in (
             ("xref:arrayexpress", "study", "accession"),
             ("xref:europepmc", "study", "accession"),
@@ -270,7 +270,7 @@ class TestMcpServer(IsolatedAsyncioTestCase):
         self.assertEqual(len(requests), 5)
 
     async def test_invalid_tool_arguments_do_not_reach_ena(self):
-        requests = self.mock_ena(lambda _: httpx2.Response(500))
+        requests = self.mock_upstream(lambda _: httpx2.Response(500))
         reversed_dates = {"from": "2025-02-01T00:00:00Z", "to": "2025-01-01T00:00:00Z"}
         for name, arguments in (
             (SEARCH, reversed_dates),
@@ -296,7 +296,7 @@ class TestMcpServer(IsolatedAsyncioTestCase):
                 return httpx2.Response(200, text="invalid JSON")
             return httpx2.Response(200, json={"message": "Error in search"})
 
-        self.mock_ena(respond)
+        self.mock_upstream(respond)
         for name, arguments, message in (
             (SEARCH, {}, "ENA Xref returned an unexpected response."),
             (SOURCES, {}, "ENA Xref returned HTTP 503."),
