@@ -37,8 +37,8 @@ digest and waits for the StatefulSet rollout.
    federated principal `roles/iam.workloadIdentityUser` on the service account.
 2. Grant the deployer `roles/container.clusterViewer` in the cluster's project.
    In the target namespace, use [Kubernetes RBAC](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/role-based-access-control)
-   to let the service account create, get, and patch Services and StatefulSets,
-   and list and watch StatefulSets for rollout status.
+   to let the service account create, get, and patch Services, StatefulSets,
+   and NetworkPolicies, and list and watch StatefulSets for rollout status.
 3. Add the following GitHub Actions variables. Set the cluster and authentication
    variables in the `gke` GitHub environment or at repository level.
 
@@ -59,28 +59,35 @@ digest and waits for the StatefulSet rollout.
 
 ### Service and DNS
 
-The [GKE manifest](deploy/gke/fairy-mcp.yaml) runs one FAIRy replica and
-exposes the unauthenticated Streamable HTTP endpoint at
-`http://fairy.biofair.uk/mcp`. The single replica keeps requests for a
-FastMCP session on the same process. The external LoadBalancer Service
-forwards TCP port 80 to the MCP server on port 8000. The cluster needs an
-`amd64` node. HTTPS requires a component that
-terminates TLS. [GKE LoadBalancer Services](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/service-load-balancer)
+The [FAIRy manifest](deploy/gke/fairy-mcp.yaml) exposes `fairy-mcp:8000`
+inside the cluster. Its NetworkPolicy allows ingress to FAIRy on TCP port
+8000 from LiteLLM pods in the same namespace. The cluster needs an `amd64`
+node for FAIRy and [GKE NetworkPolicy enforcement](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/network-policy).
 
-1. After the workflow deploys, get the Service address from the target
-   context and namespace.
+1. Run the deployment script. It applies both manifests, creates
+   `litellm-secrets` with a generated master key if needed, and waits for both
+   StatefulSets. The context and namespace arguments are optional and default
+   to the current kubectl context and the `default` namespace.
 
    ```sh
-   kubectl --context "$GKE_CONTEXT" -n "$NAMESPACE" get service fairy-mcp-lb --watch
+   ./deploy/gke/init.sh "$GKE_CONTEXT" "$NAMESPACE"
+   ./tests/ut/test.sh "$GKE_CONTEXT" "$NAMESPACE"
    ```
 
-2. Point the DNS A record for `fairy.biofair.uk` at the Service's
-   `EXTERNAL-IP`. For an address that survives Service recreation, [configure
-   a regional static IP](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/service-load-balancer-parameters#static-ip).
-3. Connect a Streamable HTTP MCP client to `http://fairy.biofair.uk/mcp`
-   and call `ping`.
+   The smoke test uses the same argument defaults. It lists FAIRy tools and
+   calls `ping` through LiteLLM, then checks direct access from a temporary pod
+   and deletes that pod. It needs
+   permission to read StatefulSets, list EndpointSlices, create, get, list,
+   watch, and delete pods, and use `pods/exec` in the namespace.
 
-If the Gateway variant is already deployed, the new `fairy-mcp-lb` Service
-can be provisioned alongside it. After verifying the DNS cutover, retire the
-old Gateway, HTTPRoute, HealthCheckPolicy, GCPBackendPolicy, and its
-`fairy-mcp` ClusterIP Service.
+2. Configure TLS for the public LiteLLM endpoint and point `fairy.biofair.uk`
+   at that endpoint. Connect an authenticated Streamable HTTP client to
+   `https://fairy.biofair.uk/fairy/mcp`, list the tools, and call the published
+   `ping` tool.
+3. After verifying the cutover, delete any previously deployed `fairy-mcp-lb`
+   Service and retire any legacy routes that expose FAIRy directly. Applying
+   the new manifest does not prune the old Service.
+
+To remove both deployments, run `./deploy/gke/rm.sh "$GKE_CONTEXT" "$NAMESPACE"`.
+The removal script uses the same argument defaults. The `litellm-secrets`
+Secret stays available for redeployment.
