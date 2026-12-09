@@ -2,10 +2,11 @@ FROM python:3.14-slim AS base
 
 FROM base AS build
 WORKDIR /build
-COPY pyproject.toml README.md LICENSE ./
+COPY --from=ghcr.io/astral-sh/uv:0.10.0 /uv /usr/local/bin/uv
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv
+COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY fairy/ fairy/
-RUN python -m venv /opt/venv \
-    && /opt/venv/bin/python -m pip install --no-cache-dir .
+RUN uv sync --locked --no-dev --no-editable --no-cache --no-python-downloads
 
 FROM base
 COPY --from=build /opt/venv /opt/venv
