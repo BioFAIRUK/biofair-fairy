@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: fairy-mcp-headless
+  name: fairy-mcp
 spec:
   clusterIP: None
   selector:
@@ -16,9 +16,9 @@ kind: StatefulSet
 metadata:
   name: fairy-mcp
 spec:
-  serviceName: fairy-mcp-headless
+  serviceName: fairy-mcp
   # FastMCP keeps HTTP sessions in the serving process.
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: fairy-mcp
@@ -69,17 +69,21 @@ spec:
               port: http
             periodSeconds: 10
 ---
-apiVersion: v1
-kind: Service
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
 metadata:
-  name: fairy-mcp-lb
-  annotations:
-    cloud.google.com/l4-rbs: "enabled"
+  name: fairy-mcp-from-litellm
 spec:
-  type: LoadBalancer
-  selector:
-    app.kubernetes.io/name: fairy-mcp
-  ports:
-    - name: http
-      port: 80
-      targetPort: http
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: fairy-mcp
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: litellm
+      ports:
+        - protocol: TCP
+          port: 8000
